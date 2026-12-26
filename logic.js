@@ -1,7 +1,8 @@
 // حسابات الأقساط والجمعيات والالتزامات (من غير أي شاشة)
 // الشهر بيتكتب كده: "2026-12"
 //
-// item = { id, type: 'qist' | 'gameya' | 'monthly', name, amount, start,
+// item = { id, type: 'qist' | 'gameya' | 'monthly' | 'custom' | 'ramadan',
+//          name, amount, start, every, dates: [],
 //          total, before, paid: [], missed: [], skipped: [], removed: [],
 //          payoutMonth, received, history: [] }
 //   start   = أول شهر لسه مطلوب دفعه وقت الإضافة
@@ -25,14 +26,27 @@ export function monthsBetween(a, b) {
   return (by - ay) * 12 + (bm - am);
 }
 
-// الشهور اللي لسه متدفعتش. الالتزام الشهري ملوش نهاية فبنقف عند until
+// ملوش نهاية: التزام شهري، أو حاجة بتتكرر كل كام شهر من غير عدد مرات
+export function isOpen(item) {
+  return item.type === 'monthly' || (item.type === 'custom' && item.every > 0 && !item.total);
+}
+
+// الشهر رقم i في مواعيد الدفع
+function slot(item, i) {
+  if (item.type !== 'custom') return addMonths(item.start, i);
+  return item.every > 0 ? addMonths(item.start, i * item.every) : item.dates[i];
+}
+
+// الشهور اللي لسه متدفعتش. اللي ملوش نهاية بنقف فيه عند until
 function unpaidMonths(item, until) {
   const taken = new Set([...(item.paid || []), ...(item.skipped || []), ...(item.removed || [])]);
-  const open = item.type === 'monthly';
+  const open = isOpen(item);
   const need = open ? Infinity
     : item.total - (item.before || 0) - (item.paid || []).length - (item.removed || []).length;
   const months = [];
-  for (let ym = item.start; months.length < need && !(open && ym > until); ym = addMonths(ym, 1)) {
+  for (let i = 0; months.length < need; i++) {
+    const ym = slot(item, i);
+    if (!ym || (open && ym > until)) break;
     if (!taken.has(ym)) months.push(ym);
   }
   return months;
@@ -40,13 +54,15 @@ function unpaidMonths(item, until) {
 
 export function status(item, now = ymNow()) {
   const paid = new Set(item.paid || []);
-  const open = item.type === 'monthly';
+  const open = isOpen(item);
   const unpaid = unpaidMonths(item, now);
   const late = unpaid.filter((ym) => ym < now);
   const thisMonth = unpaid.includes(now);
 
   return {
     next: unpaid[0] || null,
+    // الميعاد الجاي للعرض حتى لو لسه مجاش
+    upcoming: unpaid[0] || (open ? unpaidMonths(item, addMonths(now, 120))[0] : null) || null,
     lateCount: late.length,
     dueNow: (late.length + (thisMonth ? 1 : 0)) * item.amount,
     thisMonth: thisMonth || paid.has(now),

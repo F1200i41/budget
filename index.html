@@ -64,19 +64,21 @@
     <section class="summary">
       <div class="stat big"><span>المطلوب دفعه دلوقتي</span><strong id="dueNow"></strong></div>
       <div class="stat"><span>اتدفع الشهر ده</span><strong id="paidNow"></strong></div>
-      <div class="stat"><span>باقي الأقساط والجمعيات</span><strong id="remaining"></strong></div>
+      <div class="stat"><span>إجمالي الباقي عليك</span><strong id="remaining"></strong></div>
       <button class="stat" id="incomeBtn"><span>الدخل الشهري ✎</span><strong id="income"></strong></button>
       <div class="stat"><span>فاضل من الدخل</span><strong id="left"></strong></div>
     </section>
 
     <nav class="tabs views">
       <button type="button" data-view="list">أقساطي</button>
-      <button type="button" data-view="calendar">النتيجة (شهر بشهر)</button>
+      <button type="button" data-view="calendar">النتيجة</button>
+      <button type="button" data-view="ramadan">🌙 رمضان</button>
     </nav>
 
     <p id="error" class="msg" role="alert"></p>
     <section id="list"></section>
     <section id="calendar" hidden></section>
+    <section id="ramadan" hidden></section>
     <button id="addBtn" class="primary fab">+ إضافة</button>
   </main>
 
@@ -88,15 +90,34 @@
           <option value="qist">قسط</option>
           <option value="gameya">جمعية</option>
           <option value="monthly">التزام شهري (إيجار، كهربا، نت…)</option>
+          <option value="custom">دفعة مرة واحدة أو كل فترة</option>
+          <option value="ramadan">🌙 حاجة لرمضان</option>
         </select>
       </label>
       <label>الاسم<input name="name" required maxlength="40" placeholder="مثلاً: قسط التلاجة"></label>
-      <label>المبلغ في الشهر (جنيه)<input name="amount" type="number" inputmode="decimal" min="1" step="any" required></label>
+      <label><span id="amountLabel"></span><input name="amount" type="number" inputmode="decimal" min="1" step="any" required></label>
       <div data-fixed>
-        <label>عدد الشهور كلها<input name="total" type="number" inputmode="numeric" min="1" max="600"></label>
-        <label>اتدفع منهم كام شهر؟<input name="before" type="number" inputmode="numeric" min="0" value="0"></label>
+        <label><span id="totalLabel"></span><input name="total" type="number" inputmode="numeric" min="1" max="600"></label>
+        <label data-before>اتدفع منهم كام شهر؟<input name="before" type="number" inputmode="numeric" min="0" value="0"></label>
       </div>
-      <label>أول شهر لسه هيتدفع<input name="start" type="month" required></label>
+      <label><span id="startLabel"></span><input name="start" type="month" required></label>
+      <div data-custom>
+        <label>هتتكرر؟
+          <select name="repeat">
+            <option value="once">لأ، الشهر ده بس</option>
+            <option value="months">في شهور تانية أختارها</option>
+            <option value="every">كل كام شهر</option>
+          </select>
+        </label>
+        <div data-months>
+          <div id="extraMonths"></div>
+          <button type="button" class="link" id="addMonthBtn">+ شهر كمان</button>
+        </div>
+        <div data-every>
+          <label>كل كام شهر؟<input name="every" type="number" inputmode="numeric" min="1" max="60"></label>
+          <label>كام مرة؟ (سيبها فاضية لو مستمرة)<input name="times" type="number" inputmode="numeric" min="1" max="600"></label>
+        </div>
+      </div>
       <label data-gameya>هتقبضها في شهر إيه؟<input name="payoutMonth" type="month"></label>
       <p id="itemMsg" class="msg" role="alert"></p>
       <div class="row">
@@ -132,7 +153,7 @@
 
   <dialog id="incomeDialog">
     <form method="dialog">
-      <h2>الدخل الشهري</h2>
+      <h2 id="amountTitle"></h2>
       <label>المبلغ بالجنيه<input id="incomeInput" type="number" inputmode="decimal" min="0" step="any"></label>
       <div class="row">
         <button class="primary" value="ok">حفظ</button>

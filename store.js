@@ -29,7 +29,7 @@ function localStore() {
       commit();
     },
     deleteItem(id) { data.items = data.items.filter((x) => x.id !== id); commit(); },
-    saveIncome(income) { data.income = income; commit(); },
+    saveSettings(settings) { Object.assign(data, settings); commit(); },
   };
 }
 
@@ -72,6 +72,7 @@ async function firebaseStore() {
       }, fail);
       const stopUser = db.onSnapshot(userDoc(), (snap) => {
         data.income = snap.data()?.income || 0;
+        data.ramadanBudget = snap.data()?.ramadanBudget || 0;
         cb(data);
       }, fail);
       return () => { stopItems(); stopUser(); };
@@ -79,6 +80,6 @@ async function firebaseStore() {
     // من غير await: وإنت أوفلاين الكتابة بتتحفظ محليًا والوعد مش بيخلص
     saveItem(item) { report(db.setDoc(itemDoc(item.id), item)); },
     deleteItem(id) { report(db.deleteDoc(itemDoc(id))); },
-    saveIncome(income) { report(db.setDoc(userDoc(), { income }, { merge: true })); },
+    saveSettings(settings) { report(db.setDoc(userDoc(), settings, { merge: true })); },
   };
 }

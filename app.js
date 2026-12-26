@@ -1,4 +1,4 @@
-import { ymNow, status, calendar, pay, unpay, drop, restore, miss, undo, totals } from './logic.js';
+import { ymNow, addMonths, isOpen, status, calendar, pay, unpay, drop, restore, miss, undo, totals } from './logic.js';
 import { createStore, demo } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -13,21 +13,21 @@ const el = (tag, cls, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const TYPES = { qist: 'قسط', gameya: 'جمعية', monthly: 'شهري' };
+const TYPES = { qist: 'قسط', gameya: 'جمعية', monthly: 'شهري', custom: 'دفعة', ramadan: 'رمضان' };
 
 let store;
 let data = { items: [], income: 0 };
 let stopWatch = null;
 let editing = null;
 // الشاشة المفتوحة متسجلة في اللينك عشان الريفرش يرجعلها
-let view = location.hash === '#calendar' ? 'calendar' : 'list';
+const VIEWS = ['list', 'calendar', 'ramadan'];
+let view = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'list';
 const openMonths = new Set([ymNow()]);
 
 function showView(next) {
   view = next;
   history.replaceState(null, '', `#${view}`);
-  $('list').hidden = view !== 'list';
-  $('calendar').hidden = view !== 'calendar';
+  for (const id of VIEWS) $(id).hidden = view !== id;
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
 }
 
@@ -71,8 +71,9 @@ function entry(item, state, ym) {
   if (state === 'due') {
     actions.append(
       button('دفعت', 'primary', () => store.saveItem(pay(item, ymNow(), ym))),
-      // الالتزام الشهري ملوش آخر مدة نأجل ليها
-      ...(item.type === 'monthly' ? [] : [button('أجّل', '', () => store.saveItem(drop(item, ym, 'skipped')))]),
+      // الشهري والدفعات بمواعيدها ملهمش آخر مدة نأجل ليها
+      ...(['monthly', 'custom'].includes(item.type) ? []
+        : [button('أجّل', '', () => store.saveItem(drop(item, ym, 'skipped')))]),
       button('شيله', 'link bad', async () => {
         if (await confirmAction(`تشيل "${item.name}" من ${monthName(ym)}؟ المبلغ ده مش هيبقى مطلوب.`)) {
           store.saveItem(drop(item, ym, 'removed'));
@@ -108,37 +109,79 @@ function render() {
 
   const list = $('list');
   list.replaceChildren();
-  if (!data.items.length) {
-    list.append(el('p', 'empty', 'لسه مفيش حاجة. دوس "إضافة" وسجّل أول قسط أو جمعية.'));
-    return;
-  }
+  const regular = data.items.filter((i) => i.type !== 'ramadan');
+  if (!regular.length) list.append(el('p', 'empty', 'لسه مفيش حاجة. دوس "إضافة" وسجّل أول قسط أو جمعية.'));
+  else appendCards(list, regular, now);
+  renderRamadan(now);
+}
+
+function appendCards(root, items, now) {
   // المتأخر الأول، بعدين المطلوب، وآخر حاجة الخالصانة
   const rank = (s) => (s.done ? 3 : s.lateCount ? 0 : s.dueNow ? 1 : 2);
-  const rows = data.items.map((item) => ({ item, s: status(item, now) }))
+  const rows = items.map((item) => ({ item, s: status(item, now) }))
     .sort((a, b) => rank(a.s) - rank(b.s) || a.item.name.localeCompare(b.item.name, 'ar'));
-  for (const row of rows) list.append(card(row.item, row.s, now));
+  for (const row of rows) root.append(card(row.item, row.s, now));
+}
+
+function renderRamadan(now) {
+  const root = $('ramadan');
+  root.replaceChildren();
+  const items = data.items.filter((i) => i.type === 'ramadan');
+  let planned = 0, paid = 0;
+  for (const item of items) {
+    const s = status(item, now);
+    paid += s.paidMonths * item.amount;
+    planned += item.amount * (item.total - (item.removed?.length || 0));
+  }
+  const budget = data.ramadanBudget;
+
+  const box = el('div', 'summary');
+  const stat = (label, value, cls) => {
+    const node = el('div', 'stat');
+    node.append(el('span', '', label), el('strong', cls, value));
+    box.append(node);
+  };
+  const budgetBtn = el('button', 'stat');
+  budgetBtn.type = 'button';
+  budgetBtn.append(el('span', '', 'ميزانية رمضان ✎'), el('strong', '', budget ? money(budget) : 'اضغط للإضافة'));
+  budgetBtn.onclick = () => editAmount('ramadanBudget', 'ميزانية رمضان');
+  box.append(budgetBtn);
+  stat('إجمالي المشتريات', money(planned));
+  stat('اتدفع', money(paid));
+  stat('لسه هيتدفع', money(planned - paid));
+  if (budget) stat('فاضل من الميزانية', money(budget - planned), budget < planned ? 'bad' : '');
+  root.append(box);
+
+  if (!items.length) root.append(el('p', 'empty', 'سجّل حاجات رمضان (ياميش، فوانيس، عزومات…) ووزّع تمنها على كام شهر.'));
+  else appendCards(root, items, now);
 }
 
 function card(item, s, now) {
   const box = el('article', `card item${s.done ? ' done' : ''}`);
   const head = el('div', 'head');
   head.append(el('h3', '', item.name), el('span', 'tag', TYPES[item.type]));
-  box.append(head, el('p', 'amount', `${money(item.amount)} في الشهر`));
+  let per = 'في الشهر';
+  if (item.type === 'custom') {
+    per = item.every ? `كل ${item.every} شهر` : item.total === 1 ? 'مرة واحدة' : 'في كل ميعاد';
+  }
+  box.append(head, el('p', 'amount', `${money(item.amount)} ${per}`));
+  if (item.type === 'ramadan') box.append(el('p', 'muted', `التمن كله: ${money(item.amount * item.total)}`));
 
-  if (item.type !== 'monthly') {
+  if (!isOpen(item)) {
+    const unit = item.type === 'custom' ? 'دفعة' : 'شهر';
     const bar = el('progress');
     bar.max = item.total;
     bar.value = s.paidMonths;
     box.append(bar, el('p', '', s.done
       ? 'خلص خالص ✓'
-      : `فاضل ${s.remainingMonths} شهر من ${item.total} — ${money(s.remainingAmount)}`));
-    if (!s.done && s.end) box.append(el('p', 'end', `هيخلص في ${monthName(s.end)}`));
+      : `فاضل ${s.remainingMonths} ${unit} من ${item.total} — ${money(s.remainingAmount)}`));
+    if (!s.done && s.end && item.total > 1) box.append(el('p', 'end', `هيخلص في ${monthName(s.end)}`));
   }
 
   if (s.lateCount) box.append(el('p', 'bad', `متأخر ${s.lateCount} شهر (${money(s.lateCount * item.amount)})`));
   if (s.paidThisMonth) box.append(el('p', 'good', `اتدفع شهر ${monthName(now)} ✓`));
   else if (s.missedThisMonth) box.append(el('p', 'bad', 'متدفعش الشهر ده'));
-  if (s.next) box.append(el('p', 'muted', `الدفعة الجاية: ${monthName(s.next)}`));
+  if (s.upcoming) box.append(el('p', 'muted', `الدفعة الجاية: ${monthName(s.upcoming)}`));
 
   if (item.type === 'gameya' && item.payoutMonth) {
     const row = el('label', 'check');
@@ -170,30 +213,69 @@ function card(item, s, now) {
 const form = $('itemForm');
 const field = (name) => form.elements[name];
 
+// بعد ما يتسجل دفع، تغيير المواعيد أو النوع هيلخبط الحساب
+let locked = false;
+
 function syncType() {
   const type = field('type').value;
-  form.querySelector('[data-fixed]').hidden = type === 'monthly';
-  form.querySelector('[data-gameya]').hidden = type !== 'gameya';
-  field('total').required = type !== 'monthly';
-  field('before').disabled = type === 'monthly';
-  field('total').disabled = type === 'monthly';
+  const repeat = field('repeat').value;
+  const fixed = ['qist', 'gameya', 'ramadan'].includes(type);
+  const show = (selector, on) => { form.querySelector(selector).hidden = !on; };
+  show('[data-fixed]', fixed);
+  show('[data-before]', fixed && type !== 'ramadan');
+  show('[data-gameya]', type === 'gameya');
+  show('[data-custom]', type === 'custom');
+  show('[data-months]', repeat === 'months' && !locked);
+  show('[data-every]', repeat === 'every');
+  field('total').required = field('total').disabled = false;
+  field('total').required = fixed;
+  field('total').disabled = !fixed;
+  field('before').disabled = !fixed || type === 'ramadan';
   field('payoutMonth').disabled = type !== 'gameya';
+  field('every').required = type === 'custom' && repeat === 'every';
+  field('every').disabled = locked || !field('every').required;
+  field('times').disabled = !field('every').required;
+  $('amountLabel').textContent = type === 'ramadan' ? 'التمن كله (جنيه)'
+    : type === 'custom' ? 'المبلغ كل مرة (جنيه)' : 'المبلغ في الشهر (جنيه)';
+  $('totalLabel').textContent = type === 'ramadan' ? 'هتدفعه على كام شهر؟' : 'عدد الشهور كلها';
+  $('startLabel').textContent = type === 'custom' ? 'هتتدفع في شهر إيه؟' : 'أول شهر لسه هيتدفع';
 }
 
-function openItem(item, month) {
+function addMonthInput(value) {
+  const input = el('input');
+  input.type = 'month';
+  input.value = value;
+  const label = el('label', '', 'وكمان في شهر');
+  label.append(input);
+  $('extraMonths').append(label);
+}
+
+function openItem(item, month, type) {
   editing = item || null;
   form.reset();
+  $('extraMonths').replaceChildren();
   $('itemMsg').textContent = '';
   $('itemTitle').textContent = item ? 'تعديل' : 'إضافة';
   field('start').value = month || ymNow();
+  if (type) field('type').value = type;
   if (item) {
     for (const name of ['type', 'name', 'amount', 'total', 'before', 'start', 'payoutMonth']) {
       if (item[name] != null) field(name).value = item[name];
     }
+    if (item.type === 'ramadan') {
+      field('amount').value = Math.round(item.amount * item.total * 100) / 100;
+    }
+    if (item.type === 'custom') {
+      field('repeat').value = item.every ? 'every' : item.dates.length > 1 ? 'months' : 'once';
+      field('every').value = item.every || '';
+      field('times').value = item.every ? item.total || '' : '';
+      for (const ym of (item.dates || []).slice(1)) addMonthInput(ym);
+    }
+  } else if (field('type').value === 'ramadan') {
+    field('total').value = 1;
   }
-  // بعد ما يتسجل دفع، تغيير شهر البداية أو النوع هيلخبط الحساب
-  field('start').disabled = field('type').disabled =
-    !!(item?.paid?.length || item?.skipped?.length || item?.removed?.length);
+  locked = !!(item?.paid?.length || item?.skipped?.length || item?.removed?.length);
+  field('start').disabled = field('type').disabled = field('repeat').disabled = locked;
   syncType();
   $('itemDialog').showModal();
 }
@@ -206,14 +288,34 @@ form.addEventListener('submit', (event) => {
     name: field('name').value.trim(),
     amount: Number(field('amount').value),
     start: field('start').value,
-    total: type === 'monthly' ? null : Number(field('total').value),
-    before: type === 'monthly' ? 0 : Number(field('before').value || 0),
+    total: ['qist', 'gameya', 'ramadan'].includes(type) ? Number(field('total').value) : null,
+    before: ['qist', 'gameya'].includes(type) ? Number(field('before').value || 0) : 0,
     payoutMonth: type === 'gameya' ? field('payoutMonth').value || null : null,
+    every: 0,
+    dates: [],
   };
+  if (type === 'ramadan') item.amount /= item.total;
+  if (type === 'custom') {
+    const repeat = field('repeat').value;
+    if (locked && repeat !== 'every') {
+      item.dates = editing.dates;
+      item.total = editing.total;
+    } else if (repeat === 'every') {
+      item.every = Number(field('every').value || editing?.every);
+      item.total = Number(field('times').value) || null;
+    } else {
+      const extra = repeat === 'months'
+        ? [...$('extraMonths').querySelectorAll('input')].map((i) => i.value).filter(Boolean)
+        : [];
+      item.dates = [...new Set([item.start, ...extra])].sort();
+      item.start = item.dates[0];
+      item.total = item.dates.length;
+    }
+  }
   let error = '';
   if (!item.name) error = 'اكتب الاسم';
   else if (!/^\d{4}-\d{2}$/.test(item.start)) error = 'اختار الشهر';
-  else if (type !== 'monthly' && item.before + item.paid.length + (item.removed?.length || 0) > item.total) {
+  else if (item.total && item.before + item.paid.length + (item.removed?.length || 0) > item.total) {
     error = 'اللي اتدفع أو اتشال أكتر من عدد الشهور';
   }
   if (error) {
@@ -224,7 +326,20 @@ form.addEventListener('submit', (event) => {
   store.saveItem(item);
 });
 
-field('type').addEventListener('change', syncType);
+field('type').addEventListener('change', () => {
+  if (field('type').value === 'ramadan' && !field('total').value) field('total').value = 1;
+  syncType();
+});
+field('repeat').addEventListener('change', () => {
+  if (field('repeat').value === 'months' && !$('extraMonths').children.length) {
+    addMonthInput(addMonths(field('start').value || ymNow(), 1));
+  }
+  syncType();
+});
+$('addMonthBtn').onclick = () => {
+  const last = [...$('extraMonths').querySelectorAll('input')].pop()?.value || field('start').value || ymNow();
+  addMonthInput(addMonths(last, 1));
+};
 form.querySelector('[data-close]').onclick = () => $('itemDialog').close();
 // ---------- الشكل (بيتحفظ على كل موبايل لوحده) ----------
 function markTheme() {
@@ -244,7 +359,7 @@ document.querySelectorAll('[data-theme-mode]').forEach((b) => { b.onclick = () =
 document.querySelectorAll('[data-accent]').forEach((b) => { b.onclick = () => setTheme('theme-accent', b.dataset.accent); });
 $('accentPick').oninput = () => setTheme('theme-accent', $('accentPick').value);
 
-$('addBtn').onclick = () => openItem();
+$('addBtn').onclick = () => openItem(null, undefined, view === 'ramadan' ? 'ramadan' : undefined);
 document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => showView(b.dataset.view); });
 showView(view);
 // نوافذ خاصة بينا: prompt و confirm بتوع المتصفح مش شغالين في كل مكان
@@ -259,12 +374,14 @@ function confirmAction(text) {
   $('confirmText').textContent = text;
   return ask($('confirmDialog'));
 }
-$('incomeBtn').onclick = async () => {
-  $('incomeInput').value = data.income || '';
+async function editAmount(key, title) {
+  $('amountTitle').textContent = title;
+  $('incomeInput').value = data[key] || '';
   if (!await ask($('incomeDialog'))) return;
-  const income = Number($('incomeInput').value);
-  if (Number.isFinite(income) && income >= 0) store.saveIncome(income);
-};
+  const value = Number($('incomeInput').value);
+  if (Number.isFinite(value) && value >= 0) store.saveSettings({ [key]: value });
+}
+$('incomeBtn').onclick = () => editAmount('income', 'الدخل الشهري');
 
 // ---------- تسجيل الدخول ----------
 let mode = 'in';

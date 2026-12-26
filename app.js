@@ -1,4 +1,5 @@
-import { ymNow, addMonths, isOpen, status, calendar, pay, unpay, drop, restore, miss, undo, totals } from './logic.js';
+import { ymNow, addMonths, isOpen, status, calendar, pay, unpay, drop, restore, miss, undo, totals, reminders } from './logic.js';
+import { alertText, saveSchedule, notifyToday, setupNotifications, calendarLink, monthEndLink } from './notify.js';
 import { createStore, demo } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +21,7 @@ let data = { items: [], income: 0 };
 let stopWatch = null;
 let editing = null;
 // الشاشة المفتوحة متسجلة في اللينك عشان الريفرش يرجعلها
-const VIEWS = ['list', 'calendar', 'ramadan'];
+const VIEWS = ['list', 'calendar', 'expenses', 'ramadan'];
 let view = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'list';
 const openMonths = new Set([ymNow()]);
 
@@ -29,12 +30,18 @@ function showView(next) {
   history.replaceState(null, '', `#${view}`);
   for (const id of VIEWS) $(id).hidden = view !== id;
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  $('addBtn').textContent = view === 'expenses' ? '+ مصروف' : '+ إضافة';
 }
+
+// المصاريف متسجلة مع باقي الحاجات بس ملهاش دعوة بالالتزامات
+const bills = () => data.items.filter((i) => i.type !== 'expense');
+const expenses = () => data.items.filter((i) => i.type === 'expense');
+const spentIn = (ym) => expenses().filter((e) => e.date.startsWith(ym)).reduce((sum, e) => sum + e.amount, 0);
 
 function renderCalendar(now) {
   const root = $('calendar');
   root.replaceChildren();
-  for (const month of calendar(data.items, now)) {
+  for (const month of calendar(bills(), now)) {
     const box = el('details', 'card month');
     box.open = openMonths.has(month.ym);
     box.ontoggle = () => openMonths[box.open ? 'add' : 'delete'](month.ym);
@@ -48,8 +55,10 @@ function renderCalendar(now) {
     for (const g of month.payouts) head.append(el('span', 'payout', `💰 قبض ${g.name}`));
     box.append(head);
 
+    const spent = spentIn(month.ym);
+    if (spent) box.append(el('p', 'muted', `مصاريف تانية: ${money(spent)}`));
     if (data.income && month.ym >= now) {
-      box.append(el('p', 'muted', `فاضل من الدخل: ${money(data.income - total)}`));
+      box.append(el('p', 'muted', `فاضل من الدخل: ${money(data.income - total - spent)}`));
     }
     for (const g of month.payouts) {
       const line = el('div', 'entry');
@@ -98,22 +107,93 @@ function button(text, cls, onClick, disabled) {
 
 function render() {
   const now = ymNow();
-  const t = totals(data.items, now);
+  const t = totals(bills(), now);
+  const spent = spentIn(now);
+  const left = data.income - t.monthlyLoad - spent;
   $('dueNow').textContent = money(t.dueNow);
   $('paidNow').textContent = money(t.paidNow);
   $('remaining').textContent = money(t.remaining);
   $('income').textContent = data.income ? money(data.income) : 'اضغط للإضافة';
-  $('left').textContent = data.income ? money(data.income - t.monthlyLoad) : '—';
-  $('left').className = data.income && data.income < t.monthlyLoad ? 'bad' : '';
+  $('spent').textContent = money(spent);
+  $('left').textContent = data.income ? money(left) : '—';
+  $('left').className = data.income && left < 0 ? 'bad' : '';
   renderCalendar(now);
 
   const list = $('list');
   list.replaceChildren();
-  const regular = data.items.filter((i) => i.type !== 'ramadan');
+  const regular = bills().filter((i) => i.type !== 'ramadan');
   if (!regular.length) list.append(el('p', 'empty', 'لسه مفيش حاجة. دوس "إضافة" وسجّل أول قسط أو جمعية.'));
   else appendCards(list, regular, now);
   renderRamadan(now);
+  renderExpenses(now);
+  renderAlerts();
 }
+
+function renderAlerts() {
+  const list = reminders(bills());
+  $('alerts').hidden = !list.length;
+  $('alertList').replaceChildren(...list.map((r) => el('li', '', alertText(r))));
+  saveSchedule(bills());
+  notifyToday(list);
+}
+
+function renderExpenses(now) {
+  const root = $('expenses');
+  root.replaceChildren();
+  const all = expenses().sort((a, b) => b.date.localeCompare(a.date));
+  if (!all.length) {
+    root.append(el('p', 'empty', 'سجّل هنا أي فلوس صرفتها برا الأقساط والالتزامات. دوس "+ مصروف".'));
+    return;
+  }
+  for (const ym of [...new Set(all.map((e) => e.date.slice(0, 7)))]) {
+    const box = el('details', 'card');
+    box.open = ym === now;
+    const head = el('summary');
+    head.append(el('strong', '', monthName(ym)), el('span', 'sum', money(spentIn(ym))));
+    box.append(head);
+    for (const expense of all.filter((e) => e.date.startsWith(ym))) {
+      const line = el('div', 'entry');
+      const actions = el('div', 'row');
+      actions.append(
+        button('تعديل', 'link', () => openExpense(expense)),
+        button('مسح', 'link bad', async () => {
+          if (await confirmAction(`تمسح "${expense.name}"؟`)) store.deleteItem(expense.id);
+        }));
+      line.append(el('span', '', `${Number(expense.date.slice(8))}/${Number(expense.date.slice(5, 7))} · ${expense.name} · ${money(expense.amount)}`), actions);
+      box.append(line);
+    }
+    root.append(box);
+  }
+}
+
+// ---------- المصاريف ----------
+const expenseForm = $('expenseForm');
+let editingExpense = null;
+
+function openExpense(expense) {
+  editingExpense = expense || null;
+  expenseForm.reset();
+  $('expenseTitle').textContent = expense ? 'تعديل المصروف' : 'مصروف جديد';
+  const today = new Date();
+  expenseForm.elements.date.value = expense?.date || `${ymNow(today)}-${String(today.getDate()).padStart(2, '0')}`;
+  if (expense) {
+    expenseForm.elements.amount.value = expense.amount;
+    expenseForm.elements.name.value = expense.name;
+  }
+  $('expenseDialog').showModal();
+}
+
+expenseForm.addEventListener('submit', () => {
+  const { amount, name, date } = expenseForm.elements;
+  store.saveItem({
+    id: editingExpense?.id || crypto.randomUUID(),
+    type: 'expense',
+    name: name.value.trim() || 'مصروف',
+    amount: Number(amount.value),
+    date: date.value,
+  });
+});
+expenseForm.querySelector('[data-close]').onclick = () => $('expenseDialog').close();
 
 function appendCards(root, items, now) {
   // المتأخر الأول، بعدين المطلوب، وآخر حاجة الخالصانة
@@ -202,6 +282,14 @@ function card(item, s, now) {
   }
   if (item.history?.length) add('تراجع', 'link', () => store.saveItem(undo(item)));
   add('تعديل', 'link', () => openItem(item));
+  const reminder = calendarLink(item, s);
+  if (reminder) {
+    const link = el('a', 'link-btn', '📅 ذكّرني');
+    link.href = reminder;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    actions.append(link);
+  }
   add('مسح', 'link bad', async () => {
     if (await confirmAction(`تمسح "${item.name}" نهائيًا؟`)) store.deleteItem(item.id);
   });
@@ -259,7 +347,7 @@ function openItem(item, month, type) {
   field('start').value = month || ymNow();
   if (type) field('type').value = type;
   if (item) {
-    for (const name of ['type', 'name', 'amount', 'total', 'before', 'start', 'payoutMonth']) {
+    for (const name of ['type', 'name', 'amount', 'total', 'before', 'start', 'payoutMonth', 'day']) {
       if (item[name] != null) field(name).value = item[name];
     }
     if (item.type === 'ramadan') {
@@ -291,6 +379,7 @@ form.addEventListener('submit', (event) => {
     total: ['qist', 'gameya', 'ramadan'].includes(type) ? Number(field('total').value) : null,
     before: ['qist', 'gameya'].includes(type) ? Number(field('before').value || 0) : 0,
     payoutMonth: type === 'gameya' ? field('payoutMonth').value || null : null,
+    day: Number(field('day').value) || null,
     every: 0,
     dates: [],
   };
@@ -359,7 +448,10 @@ document.querySelectorAll('[data-theme-mode]').forEach((b) => { b.onclick = () =
 document.querySelectorAll('[data-accent]').forEach((b) => { b.onclick = () => setTheme('theme-accent', b.dataset.accent); });
 $('accentPick').oninput = () => setTheme('theme-accent', $('accentPick').value);
 
-$('addBtn').onclick = () => openItem(null, undefined, view === 'ramadan' ? 'ramadan' : undefined);
+$('addBtn').onclick = () => {
+  if (view === 'expenses') openExpense();
+  else openItem(null, undefined, view === 'ramadan' ? 'ramadan' : undefined);
+};
 document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => showView(b.dataset.view); });
 showView(view);
 // نوافذ خاصة بينا: prompt و confirm بتوع المتصفح مش شغالين في كل مكان
@@ -451,7 +543,9 @@ function onUser(user) {
   $('app').hidden = !user;
   $('error').textContent = '';
   $('itemDialog').close();
-  if (!user) return;
+  $('expenseDialog').close();
+  // بعد الخروج ميفضلش تنبيهات من الحساب ده على الموبايل
+  if (!user) { saveSchedule([]); return; }
   $('hello').textContent = `أهلاً ${user.name}`;
   render();
   stopWatch = store.watch((next) => { data = next; render(); });
@@ -474,3 +568,5 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+$('monthEndLink').href = monthEndLink();
+setupNotifications($('notifyBtn'), () => { if (!$('app').hidden) render(); });

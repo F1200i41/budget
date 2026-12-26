@@ -162,6 +162,35 @@ export function undo(item) {
   return last ? { ...item, ...last, history } : item;
 }
 
+// التنبيهات في يوم معين: المتأخر، واللي ميعاده قرب، واللي الشهر هيخلص ولسه متدفعش
+export function reminders(items, today = new Date()) {
+  const now = ymNow(today);
+  const next = addMonths(now, 1);
+  const day = today.getDate();
+  const monthDays = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+  const list = [];
+  for (const item of items) {
+    const unpaid = unpaidMonths(item, next);
+    const late = unpaid.filter((ym) => ym < now).length;
+    if (late) list.push({ item, kind: 'late', count: late });
+    if (unpaid.includes(now)) {
+      if (item.day) {
+        const days = Math.min(item.day, monthDays) - day;
+        if (days < 0) list.push({ item, kind: 'passed', days: -days });
+        else if (days <= 3) list.push({ item, kind: 'soon', days });
+        else if (monthDays - day <= 5) list.push({ item, kind: 'monthEnd', days: monthDays - day });
+      } else if (monthDays - day <= 5) {
+        list.push({ item, kind: 'monthEnd', days: monthDays - day });
+      }
+    }
+    // ميعاد أول الشهر الجاي بننبه له من آخر الشهر ده
+    if (item.day && unpaid.includes(next) && monthDays - day + item.day <= 3) {
+      list.push({ item, kind: 'soon', days: monthDays - day + item.day });
+    }
+  }
+  return list;
+}
+
 export function totals(items, now = ymNow()) {
   let dueNow = 0, remaining = 0, paidNow = 0, monthlyLoad = 0;
   for (const item of items) {

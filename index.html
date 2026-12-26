@@ -66,12 +66,23 @@
       <div class="stat"><span>اتدفع الشهر ده</span><strong id="paidNow"></strong></div>
       <div class="stat"><span>إجمالي الباقي عليك</span><strong id="remaining"></strong></div>
       <button class="stat" id="incomeBtn"><span>الدخل الشهري ✎</span><strong id="income"></strong></button>
-      <div class="stat"><span>فاضل من الدخل</span><strong id="left"></strong></div>
+      <div class="stat"><span>مصاريف الشهر ده</span><strong id="spent"></strong></div>
+      <div class="stat wide"><span>فاضل من الدخل</span><strong id="left"></strong></div>
     </section>
+
+    <section id="alerts" class="card" hidden>
+      <strong>🔔 تنبيهات</strong>
+      <ul id="alertList"></ul>
+    </section>
+    <div class="row">
+      <button type="button" id="notifyBtn" hidden>🔔 فعّل الإشعارات</button>
+      <a class="link-btn" id="monthEndLink" target="_blank" rel="noopener">📅 تذكير شهري في الكالندر</a>
+    </div>
 
     <nav class="tabs views">
       <button type="button" data-view="list">أقساطي</button>
       <button type="button" data-view="calendar">النتيجة</button>
+      <button type="button" data-view="expenses">مصاريف</button>
       <button type="button" data-view="ramadan">🌙 رمضان</button>
     </nav>
 
@@ -79,6 +90,7 @@
     <section id="list"></section>
     <section id="calendar" hidden></section>
     <section id="ramadan" hidden></section>
+    <section id="expenses" hidden></section>
     <button id="addBtn" class="primary fab">+ إضافة</button>
   </main>
 
@@ -118,8 +130,22 @@
           <label>كام مرة؟ (سيبها فاضية لو مستمرة)<input name="times" type="number" inputmode="numeric" min="1" max="600"></label>
         </div>
       </div>
+      <label>يوم الدفع في الشهر (اختياري، للتنبيه)<input name="day" type="number" inputmode="numeric" min="1" max="31" placeholder="مثلاً: 5"></label>
       <label data-gameya>هتقبضها في شهر إيه؟<input name="payoutMonth" type="month"></label>
       <p id="itemMsg" class="msg" role="alert"></p>
+      <div class="row">
+        <button class="primary" value="save">حفظ</button>
+        <button type="button" data-close>إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="expenseDialog">
+    <form id="expenseForm" method="dialog">
+      <h2 id="expenseTitle">مصروف جديد</h2>
+      <label>صرفت كام؟<input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required></label>
+      <label>في إيه؟<input name="name" required maxlength="60" placeholder="مثلاً: سوبر ماركت"></label>
+      <label>يوم إيه؟<input name="date" type="date" required></label>
       <div class="row">
         <button class="primary" value="save">حفظ</button>
         <button type="button" data-close>إلغاء</button>

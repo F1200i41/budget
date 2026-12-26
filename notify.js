@@ -14,14 +14,24 @@ export function alertText({ item, kind, days, count }) {
   return `${what}: الشهر ${days ? `هيخلص ${inDays(days)}` : 'بيخلص النهارده'} ولسه متدفعش`;
 }
 
+// الإشعارات بتتقفل وتتفتح لكل موبايل لوحده
+export const notificationsOn = () => localStorage.getItem('notify-off') !== '1';
+
+const icon = { tag: 'budget-due', icon: 'icon-192.png', dir: 'rtl', lang: 'ar' };
+
+async function show(body) {
+  const registration = await navigator.serviceWorker.ready;
+  await registration.showNotification('ميزانيتي', { body, ...icon });
+}
+
 // بنجهز تنبيهات ٤٥ يوم قدام عشان الـ service worker يقراها والتطبيق مقفول
-export async function saveSchedule(items) {
+export async function saveSchedule(items, options) {
   if (!('caches' in window)) return;
   const schedule = {};
   const today = new Date();
-  for (let i = 0; i < 45; i++) {
+  for (let i = 0; i < 45 && notificationsOn(); i++) {
     const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
-    const list = reminders(items, date);
+    const list = reminders(items, date, options);
     if (list.length) schedule[dayKey(date)] = list.map(alertText).join('\n');
   }
   const cache = await caches.open('budget-reminders');
@@ -30,17 +40,15 @@ export async function saveSchedule(items) {
 
 // إشعار مرة في اليوم لما التطبيق يتفتح
 export async function notifyToday(list) {
-  if (!list.length || window.Notification?.permission !== 'granted' || !navigator.serviceWorker) return;
+  if (!list.length || !notificationsOn() || window.Notification?.permission !== 'granted' || !navigator.serviceWorker) return;
   const today = dayKey(new Date());
   if (localStorage.getItem('notified') === today) return;
   localStorage.setItem('notified', today);
-  const registration = await navigator.serviceWorker.ready;
-  await registration.showNotification('ميزانيتي', {
-    body: list.map(alertText).join('\n'), tag: 'budget-due', icon: 'icon-192.png', dir: 'rtl', lang: 'ar',
-  });
+  await show(list.map(alertText).join('\n'));
 }
 
-async function registerBackground() {
+export async function registerBackground() {
+  if (!navigator.serviceWorker || window.Notification?.permission !== 'granted') return;
   try {
     const registration = await navigator.serviceWorker.ready;
     await registration.periodicSync?.register('budget-due', { minInterval: 12 * 60 * 60 * 1000 });
@@ -49,19 +57,24 @@ async function registerBackground() {
   }
 }
 
-export function setupNotifications(button, onGranted) {
-  if (!window.Notification || !navigator.serviceWorker) return;
-  if (Notification.permission === 'granted') registerBackground();
-  button.hidden = Notification.permission !== 'default';
-  button.onclick = async () => {
-    const result = await Notification.requestPermission();
-    button.hidden = result !== 'default';
-    if (result !== 'granted') return;
-    registerBackground();
-    onGranted();
-  };
+export function notificationState() {
+  if (!window.Notification || !navigator.serviceWorker) return 'unsupported';
+  return Notification.permission;
 }
 
+// بيطلب الإذن لو لسه متحددش، ويرجع true لو الإشعارات بقت شغالة
+export async function setNotifications(on) {
+  localStorage.setItem('notify-off', on ? '0' : '1');
+  if (!on) return false;
+  if (notificationState() === 'unsupported') return false;
+  if (await Notification.requestPermission() !== 'granted') return false;
+  registerBackground();
+  return true;
+}
+
+export async function testNotification() {
+  await show('الإشعارات شغالة ✓');
+}
 // يوم ٢٩ أو ٣٠ أو ٣١ في الشهر القصير يبقى آخر يوم فيه
 function monthDayRule(day) {
   if (day <= 28) return `BYMONTHDAY=${day}`;
@@ -91,7 +104,6 @@ export function calendarLink(item, status) {
   return googleEvent(`ادفع ${item.name} - ${money(item.amount)}`, status.upcoming, item.day, rule);
 }
 
-export function monthEndLink() {
-  const ym = ymNow();
-  return googleEvent('راجع ميزانيتي: دفعت كل اللي عليك؟', ym, 25, 'FREQ=MONTHLY;BYMONTHDAY=25');
+export function monthEndLink(day = 25) {
+  return googleEvent('راجع ميزانيتي: دفعت كل اللي عليك؟', ymNow(), day, `FREQ=MONTHLY;${monthDayRule(day)}`);
 }

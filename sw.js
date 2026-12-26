@@ -1,5 +1,5 @@
 // بيخلي التطبيق يفتح من غير نت: النت الأول، ولو مفيش نرجع للنسخة المحفوظة
-const CACHE = 'budget-v2';
+const CACHE = 'budget-v3';
 const REMINDERS = 'budget-reminders';
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'notify.js', 'store.js', 'config.js',

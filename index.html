@@ -56,7 +56,7 @@
         <span class="muted" id="hello"></span>
       </div>
       <div class="head">
-        <button id="themeBtn" class="link">🎨 الشكل</button>
+        <button id="settingsBtn" class="link">⚙️ الإعدادات</button>
         <button id="logout" class="link">خروج</button>
       </div>
     </header>
@@ -66,18 +66,13 @@
       <div class="stat"><span>اتدفع الشهر ده</span><strong id="paidNow"></strong></div>
       <div class="stat"><span>إجمالي الباقي عليك</span><strong id="remaining"></strong></div>
       <button class="stat" id="incomeBtn"><span>الدخل الشهري ✎</span><strong id="income"></strong></button>
-      <div class="stat"><span>مصاريف الشهر ده</span><strong id="spent"></strong></div>
-      <div class="stat wide"><span>فاضل من الدخل</span><strong id="left"></strong></div>
+      <div class="stat"><span>فاضل من الدخل</span><strong id="left"></strong></div>
     </section>
 
     <section id="alerts" class="card" hidden>
       <strong>🔔 تنبيهات</strong>
       <ul id="alertList"></ul>
     </section>
-    <div class="row">
-      <button type="button" id="notifyBtn" hidden>🔔 فعّل الإشعارات</button>
-      <a class="link-btn" id="monthEndLink" target="_blank" rel="noopener">📅 تذكير شهري في الكالندر</a>
-    </div>
 
     <nav class="tabs views">
       <button type="button" data-view="list">أقساطي</button>
@@ -138,6 +133,62 @@
         <button type="button" data-close>إلغاء</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="settingsDialog">
+    <h2>الإعدادات</h2>
+
+    <form id="nameForm" class="group">
+      <h3>الحساب</h3>
+      <p class="muted" id="accountEmail" dir="auto"></p>
+      <label>الاسم<input name="username" required maxlength="40" autocomplete="name"></label>
+      <div class="row"><button>حفظ الاسم</button></div>
+      <p class="msg" id="nameMsg" role="status"></p>
+    </form>
+
+    <form id="passForm" class="group">
+      <h3>تغيير الباسورد</h3>
+      <label>الباسورد الحالي<input name="current" type="password" required autocomplete="current-password" dir="ltr"></label>
+      <label>الباسورد الجديد<input name="next" type="password" required minlength="6" autocomplete="new-password" dir="ltr"></label>
+      <label>اكتب الجديد تاني<input name="again" type="password" required minlength="6" autocomplete="new-password" dir="ltr"></label>
+      <div class="row"><button>غيّر الباسورد</button></div>
+      <p class="msg" id="passMsg" role="status"></p>
+    </form>
+
+    <div class="group">
+      <h3>الإشعارات</h3>
+      <label class="check"><input type="checkbox" id="notifyOn"><span>إشعارات على الموبايل ده</span></label>
+      <p class="muted" id="notifyState"></p>
+      <label>نبّهني قبل ميعاد الدفع بـ
+        <select id="soonDays">
+          <option value="1">يوم</option><option value="3">3 أيام</option>
+          <option value="5">5 أيام</option><option value="7">أسبوع</option>
+        </select>
+      </label>
+      <label>ولو لسه مدفعتش، نبّهني قبل آخر الشهر بـ
+        <select id="monthEndDays">
+          <option value="3">3 أيام</option><option value="5">5 أيام</option>
+          <option value="7">أسبوع</option><option value="10">10 أيام</option>
+        </select>
+      </label>
+      <label>يوم التذكير الشهري في الكالندر<input id="reminderDay" type="number" inputmode="numeric" min="1" max="31"></label>
+      <div class="row">
+        <button type="button" id="testNotify">جرّب إشعار</button>
+        <a class="link-btn" id="monthEndLink" target="_blank" rel="noopener">📅 ضيف التذكير للكالندر</a>
+      </div>
+    </div>
+
+    <div class="group">
+      <h3>المصاريف</h3>
+      <label class="check"><input type="checkbox" id="countExpenses"><span>اخصم المصاريف من "فاضل من الدخل"</span></label>
+    </div>
+
+    <div class="group">
+      <h3>شكل التطبيق</h3>
+      <div class="row"><button type="button" id="themeBtn">🎨 اللون والوضع</button></div>
+    </div>
+
+    <form method="dialog" class="row"><button class="primary">تمام</button></form>
   </dialog>
 
   <dialog id="expenseDialog">

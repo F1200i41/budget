@@ -1,5 +1,8 @@
 import { ymNow, addMonths, isOpen, status, calendar, pay, unpay, drop, restore, miss, undo, totals, reminders } from './logic.js';
-import { alertText, saveSchedule, notifyToday, setupNotifications, calendarLink, monthEndLink } from './notify.js';
+import {
+  alertText, saveSchedule, notifyToday, calendarLink, monthEndLink,
+  notificationsOn, notificationState, setNotifications, registerBackground, testNotification,
+} from './notify.js';
 import { createStore, demo } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -24,12 +27,17 @@ let editing = null;
 const VIEWS = ['list', 'calendar', 'expenses', 'ramadan'];
 let view = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'list';
 const openMonths = new Set([ymNow()]);
+let expenseMonth = ymNow();
+let user = null;
+const reminderOptions = () => ({ soon: data.soonDays || 3, monthEnd: data.monthEndDays || 5 });
 
 function showView(next) {
   view = next;
   history.replaceState(null, '', `#${view}`);
   for (const id of VIEWS) $(id).hidden = view !== id;
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
+  // صفحة المصاريف لوحدها من غير أرقام الأقساط والتنبيهات
+  $('app').classList.toggle('on-expenses', view === 'expenses');
   $('addBtn').textContent = view === 'expenses' ? '+ مصروف' : '+ إضافة';
 }
 
@@ -55,7 +63,7 @@ function renderCalendar(now) {
     for (const g of month.payouts) head.append(el('span', 'payout', `💰 قبض ${g.name}`));
     box.append(head);
 
-    const spent = spentIn(month.ym);
+    const spent = data.countExpenses ? spentIn(month.ym) : 0;
     if (spent) box.append(el('p', 'muted', `مصاريف تانية: ${money(spent)}`));
     if (data.income && month.ym >= now) {
       box.append(el('p', 'muted', `فاضل من الدخل: ${money(data.income - total - spent)}`));
@@ -108,13 +116,11 @@ function button(text, cls, onClick, disabled) {
 function render() {
   const now = ymNow();
   const t = totals(bills(), now);
-  const spent = spentIn(now);
-  const left = data.income - t.monthlyLoad - spent;
+  const left = data.income - t.monthlyLoad - (data.countExpenses ? spentIn(now) : 0);
   $('dueNow').textContent = money(t.dueNow);
   $('paidNow').textContent = money(t.paidNow);
   $('remaining').textContent = money(t.remaining);
   $('income').textContent = data.income ? money(data.income) : 'اضغط للإضافة';
-  $('spent').textContent = money(spent);
   $('left').textContent = data.income ? money(left) : '—';
   $('left').className = data.income && left < 0 ? 'bad' : '';
   renderCalendar(now);
@@ -125,47 +131,61 @@ function render() {
   if (!regular.length) list.append(el('p', 'empty', 'لسه مفيش حاجة. دوس "إضافة" وسجّل أول قسط أو جمعية.'));
   else appendCards(list, regular, now);
   renderRamadan(now);
-  renderExpenses(now);
+  renderExpenses();
   renderAlerts();
 }
 
 function renderAlerts() {
-  const list = reminders(bills());
+  const list = reminders(bills(), new Date(), reminderOptions());
   $('alerts').hidden = !list.length;
   $('alertList').replaceChildren(...list.map((r) => el('li', '', alertText(r))));
-  saveSchedule(bills());
+  saveSchedule(bills(), reminderOptions());
   notifyToday(list);
 }
 
-function renderExpenses(now) {
+// شهر واحد في المرة: جاب إيه، بكام، وامتى
+function renderExpenses() {
   const root = $('expenses');
   root.replaceChildren();
-  const all = expenses().sort((a, b) => b.date.localeCompare(a.date));
-  if (!all.length) {
-    root.append(el('p', 'empty', 'سجّل هنا أي فلوس صرفتها برا الأقساط والالتزامات. دوس "+ مصروف".'));
+  const picker = el('div', 'card month-picker');
+  const input = el('input');
+  input.type = 'month';
+  input.value = expenseMonth;
+  input.setAttribute('aria-label', 'الشهر');
+  const go = (ym) => { expenseMonth = ym || ymNow(); renderExpenses(); };
+  input.onchange = () => go(input.value);
+  const arrow = (text, label, step) => {
+    const b = button(text, 'link', () => go(addMonths(expenseMonth, step)));
+    b.setAttribute('aria-label', label);
+    return b;
+  };
+  picker.append(arrow('→', 'الشهر اللي فات', -1), input, arrow('←', 'الشهر اللي بعده', 1));
+
+  const total = el('div', 'stat big');
+  total.append(el('span', '', `مصاريف ${monthName(expenseMonth)}`), el('strong', '', money(spentIn(expenseMonth))));
+  root.append(picker, total);
+
+  const month = expenses().filter((e) => e.date.startsWith(expenseMonth)).sort((a, b) => b.date.localeCompare(a.date));
+  if (!month.length) {
+    root.append(el('p', 'empty', 'مفيش مصاريف في الشهر ده. دوس "+ مصروف" وسجّل جبت إيه وبكام.'));
     return;
   }
-  for (const ym of [...new Set(all.map((e) => e.date.slice(0, 7)))]) {
-    const box = el('details', 'card');
-    box.open = ym === now;
-    const head = el('summary');
-    head.append(el('strong', '', monthName(ym)), el('span', 'sum', money(spentIn(ym))));
-    box.append(head);
-    for (const expense of all.filter((e) => e.date.startsWith(ym))) {
-      const line = el('div', 'entry');
-      const actions = el('div', 'row');
-      actions.append(
-        button('تعديل', 'link', () => openExpense(expense)),
-        button('مسح', 'link bad', async () => {
-          if (await confirmAction(`تمسح "${expense.name}"؟`)) store.deleteItem(expense.id);
-        }));
-      line.append(el('span', '', `${Number(expense.date.slice(8))}/${Number(expense.date.slice(5, 7))} · ${expense.name} · ${money(expense.amount)}`), actions);
-      box.append(line);
-    }
+  for (const expense of month) {
+    const box = el('article', 'card');
+    const head = el('div', 'head');
+    head.append(el('strong', '', expense.name), el('strong', '', money(expense.amount)));
+    const actions = el('div', 'row');
+    const date = new Date(`${expense.date}T00:00`)
+      .toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+    actions.append(el('span', 'muted', date),
+      button('تعديل', 'link', () => openExpense(expense)),
+      button('مسح', 'link bad', async () => {
+        if (await confirmAction(`تمسح "${expense.name}"؟`)) store.deleteItem(expense.id);
+      }));
+    box.append(head, actions);
     root.append(box);
   }
 }
-
 // ---------- المصاريف ----------
 const expenseForm = $('expenseForm');
 let editingExpense = null;
@@ -185,6 +205,7 @@ function openExpense(expense) {
 
 expenseForm.addEventListener('submit', () => {
   const { amount, name, date } = expenseForm.elements;
+  expenseMonth = date.value.slice(0, 7);
   store.saveItem({
     id: editingExpense?.id || crypto.randomUUID(),
     type: 'expense',
@@ -475,6 +496,88 @@ async function editAmount(key, title) {
 }
 $('incomeBtn').onclick = () => editAmount('income', 'الدخل الشهري');
 
+// ---------- الإعدادات ----------
+const nameForm = $('nameForm');
+const passForm = $('passForm');
+const note = (id, text, ok) => {
+  $(id).textContent = text;
+  $(id).className = `msg ${ok ? 'good' : ''}`;
+};
+
+function showNotifyState() {
+  const state = notificationState();
+  $('notifyOn').checked = state === 'granted' && notificationsOn();
+  $('notifyOn').disabled = state === 'unsupported';
+  $('testNotify').disabled = !$('notifyOn').checked;
+  $('notifyState').textContent = {
+    unsupported: 'المتصفح ده مش بيدعم الإشعارات.',
+    denied: 'الإشعارات مقفولة من المتصفح. افتحها من إعدادات الموقع في المتصفح.',
+    default: 'علّم على المربع ووافق على الإذن.',
+    granted: '',
+  }[state];
+}
+
+$('settingsBtn').onclick = () => {
+  nameForm.reset();
+  passForm.reset();
+  note('nameMsg', '');
+  note('passMsg', '');
+  nameForm.elements.username.value = user.name || '';
+  $('accountEmail').textContent = user.email || 'وضع التجربة';
+  passForm.hidden = demo;
+  $('soonDays').value = reminderOptions().soon;
+  $('monthEndDays').value = reminderOptions().monthEnd;
+  $('reminderDay').value = data.reminderDay || 25;
+  $('monthEndLink').href = monthEndLink(data.reminderDay || 25);
+  $('countExpenses').checked = !!data.countExpenses;
+  showNotifyState();
+  $('settingsDialog').showModal();
+};
+
+nameForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const name = nameForm.elements.username.value.trim();
+  if (!name) return;
+  try {
+    await store.updateName(name);
+    user.name = name;
+    $('hello').textContent = `أهلاً ${name}`;
+    note('nameMsg', 'الاسم اتغير ✓', true);
+  } catch (e) {
+    note('nameMsg', authError(e));
+  }
+});
+
+passForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const { current, next, again } = passForm.elements;
+  if (next.value !== again.value) { note('passMsg', 'الباسورد الجديد مش متطابق'); return; }
+  try {
+    await store.changePassword(current.value, next.value);
+    passForm.reset();
+    note('passMsg', 'الباسورد اتغير ✓', true);
+  } catch (e) {
+    const wrong = ['auth/invalid-credential', 'auth/wrong-password'].includes(e.code);
+    note('passMsg', wrong ? 'الباسورد الحالي غلط' : authError(e));
+  }
+});
+
+$('notifyOn').onchange = async () => {
+  await setNotifications($('notifyOn').checked);
+  showNotifyState();
+  render();
+};
+$('testNotify').onclick = () => testNotification();
+$('soonDays').onchange = () => store.saveSettings({ soonDays: Number($('soonDays').value) });
+$('monthEndDays').onchange = () => store.saveSettings({ monthEndDays: Number($('monthEndDays').value) });
+$('reminderDay').onchange = () => {
+  const day = Math.min(31, Math.max(1, Math.round(Number($('reminderDay').value)) || 25));
+  $('reminderDay').value = day;
+  $('monthEndLink').href = monthEndLink(day);
+  store.saveSettings({ reminderDay: day });
+};
+$('countExpenses').onchange = () => store.saveSettings({ countExpenses: $('countExpenses').checked });
+
 // ---------- تسجيل الدخول ----------
 let mode = 'in';
 const authForm = $('authForm');
@@ -507,8 +610,9 @@ authForm.addEventListener('submit', async (event) => {
   $('authMsg').textContent = '';
   try {
     if (mode === 'up') {
-      const user = await store.signUp(name.value.trim(), email.value.trim(), password.value);
-      $('hello').textContent = `أهلاً ${user.name || ''}`;
+      const created = await store.signUp(name.value.trim(), email.value.trim(), password.value);
+      if (user) user.name = created.name;
+      $('hello').textContent = `أهلاً ${created.name || ''}`;
     } else {
       await store.signIn(email.value.trim(), password.value);
     }
@@ -534,7 +638,10 @@ $('logout').onclick = () => store.signOut();
 $('demoBtn').onclick = () => store.tryDemo();
 
 // ---------- التشغيل ----------
-function onUser(user) {
+function onUser(next) {
+  user = next;
+  expenseMonth = ymNow();
+  $('settingsDialog').close();
   stopWatch?.();
   stopWatch = null;
   data = { items: [], income: 0 };
@@ -548,7 +655,7 @@ function onUser(user) {
   if (!user) { saveSchedule([]); return; }
   $('hello').textContent = `أهلاً ${user.name}`;
   render();
-  stopWatch = store.watch((next) => { data = next; render(); });
+  stopWatch = store.watch((latest) => { data = latest; render(); });
 }
 
 try {
@@ -568,5 +675,4 @@ document.addEventListener('visibilitychange', () => {
 });
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-$('monthEndLink').href = monthEndLink();
-setupNotifications($('notifyBtn'), () => { if (!$('app').hidden) render(); });
+if (notificationsOn()) registerBackground();

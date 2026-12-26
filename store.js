@@ -19,8 +19,9 @@ function localStore() {
   };
   return {
     // بنفتكر إنك داخل عشان الريفرش ميرجعكش لشاشة الدخول
-    onUser(cb) { authListener = cb; cb(localStorage.getItem(`${KEY}-in`) ? { name: 'تجربة' } : null); },
-    async tryDemo() { localStorage.setItem(`${KEY}-in`, '1'); authListener({ name: 'تجربة' }); },
+    onUser(cb) { authListener = cb; cb(localStorage.getItem(`${KEY}-in`) ? { name: data.name || 'تجربة' } : null); },
+    async tryDemo() { localStorage.setItem(`${KEY}-in`, '1'); authListener({ name: data.name || 'تجربة' }); },
+    async updateName(name) { data.name = name; commit(); },
     async signOut() { localStorage.removeItem(`${KEY}-in`); authListener(null); },
     watch(cb) { listener = cb; cb(data); return () => { listener = () => {}; }; },
     saveItem(item) {
@@ -52,7 +53,14 @@ async function firebaseStore() {
 
   return {
     onUser(cb) {
-      auth.onAuthStateChanged(a, (u) => cb(u && { name: u.displayName || u.email }));
+      auth.onAuthStateChanged(a, (u) => cb(u && { name: u.displayName || u.email, email: u.email }));
+    },
+    updateName: (name) => auth.updateProfile(a.currentUser, { displayName: name }),
+    // Firebase بيطلب الباسورد الحالي قبل ما يغيره
+    async changePassword(current, next) {
+      const credential = auth.EmailAuthProvider.credential(a.currentUser.email, current);
+      await auth.reauthenticateWithCredential(a.currentUser, credential);
+      await auth.updatePassword(a.currentUser, next);
     },
     onError(cb) { onError = cb; },
     async signUp(name, email, password) {
@@ -71,8 +79,7 @@ async function firebaseStore() {
         cb(data);
       }, fail);
       const stopUser = db.onSnapshot(userDoc(), (snap) => {
-        data.income = snap.data()?.income || 0;
-        data.ramadanBudget = snap.data()?.ramadanBudget || 0;
+        Object.assign(data, snap.data());
         cb(data);
       }, fail);
       return () => { stopItems(); stopUser(); };

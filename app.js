@@ -226,6 +226,24 @@ form.addEventListener('submit', (event) => {
 
 field('type').addEventListener('change', syncType);
 form.querySelector('[data-close]').onclick = () => $('itemDialog').close();
+// ---------- الشكل (بيتحفظ على كل موبايل لوحده) ----------
+function markTheme() {
+  const mode = localStorage.getItem('theme-mode') || 'auto';
+  const accent = localStorage.getItem('theme-accent') || '#0f766e';
+  document.querySelectorAll('[data-theme-mode]').forEach((b) => b.classList.toggle('active', b.dataset.themeMode === mode));
+  document.querySelectorAll('[data-accent]').forEach((b) => b.classList.toggle('active', b.dataset.accent === accent));
+  $('accentPick').value = accent;
+}
+function setTheme(key, value) {
+  localStorage.setItem(key, value);
+  window.applyTheme();
+  markTheme();
+}
+$('themeBtn').onclick = () => { markTheme(); $('themeDialog').showModal(); };
+document.querySelectorAll('[data-theme-mode]').forEach((b) => { b.onclick = () => setTheme('theme-mode', b.dataset.themeMode); });
+document.querySelectorAll('[data-accent]').forEach((b) => { b.onclick = () => setTheme('theme-accent', b.dataset.accent); });
+$('accentPick').oninput = () => setTheme('theme-accent', $('accentPick').value);
+
 $('addBtn').onclick = () => openItem();
 document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => showView(b.dataset.view); });
 showView(view);

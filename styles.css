@@ -1,13 +1,15 @@
 :root {
   --bg: #f4f6f5; --card: #fff; --text: #17201e; --muted: #64726e;
   --main: #0f766e; --bad: #b42318; --good: #157347; --line: #dde3e1;
+  --main-text: var(--main); --on-main: #fff; color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #101615; --card: #1a2220; --text: #e8eeec; --muted: #9aaba6;
-    --main: #14958a; --bad: #ff8a80; --good: #6fd39a; --line: #2c3835;
-  }
+:root[data-theme="dark"] {
+  --bg: #111315; --card: #1c1f22; --text: #eceef0; --muted: #a0a7ae;
+  --bad: #ff8a80; --good: #6fd39a; --line: #32373c;
+  --main-text: color-mix(in srgb, var(--main) 50%, white); color-scheme: dark;
 }
+.swatch { width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: var(--c); border: 3px solid var(--card); }
+.swatch.active { outline: 3px solid var(--text); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, sans-serif; }
@@ -27,13 +29,13 @@ header, .head { justify-content: space-between; }
 .stat span { color: var(--muted); font-size: .85rem; }
 .stat strong { font-size: 1.15rem; }
 .stat.big { grid-column: 1 / -1; background: var(--main); border-color: var(--main); color: #fff; }
-.stat.big span { color: #e0f2ef; } .stat.big strong { font-size: 2rem; }
+.stat.big span { color: #fffd; } .stat.big strong { font-size: 2rem; }
 .tag { border: 1px solid var(--line); border-radius: 99px; padding: 0 10px; font-size: .8rem; color: var(--muted); }
 .amount { font-weight: 600; }
 .item.done { opacity: .65; }
 progress { width: 100%; height: 8px; accent-color: var(--main); }
 .views { margin-top: 14px; }
-.end { font-weight: 600; color: var(--main); }
+.end { font-weight: 600; color: var(--main-text); }
 summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; min-height: 32px; }
 summary .sum { margin-inline-start: auto; font-weight: 700; }
 .payout { color: var(--good); font-weight: 600; }
@@ -56,7 +58,7 @@ label.check { display: flex; gap: 8px; align-items: center; }
 label.check input { width: 22px; min-height: 22px; margin: 0; }
 .tabs { display: flex; gap: 8px; }
 .tabs button { flex: 1; }
-.tabs button.active { border-color: var(--main); color: var(--main); font-weight: 700; }
+.tabs button.active { border-color: var(--main); color: var(--main-text); font-weight: 700; }
 #authForm .primary { width: 100%; margin-top: 8px; }
 dialog { width: min(94vw, 460px); max-height: 90vh; border: 1px solid var(--line); border-radius: 16px; padding: 18px; background: var(--card); color: var(--text); }
 dialog::backdrop { background: #0008; }

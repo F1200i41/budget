@@ -8,6 +8,20 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon-192.png">
   <link rel="stylesheet" href="styles.css">
+  <script>
+    // بيطبق اللون والوضع المحفوظين قبل ما الصفحة تظهر
+    window.applyTheme = function () {
+      var mode = localStorage.getItem('theme-mode') || 'auto';
+      var accent = localStorage.getItem('theme-accent') || '#0f766e';
+      var dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+      var root = document.documentElement;
+      root.dataset.theme = dark ? 'dark' : 'light';
+      root.style.setProperty('--main', accent);
+      document.querySelector('meta[name=theme-color]').content = accent;
+    };
+    applyTheme();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+  </script>
 </head>
 <body>
   <p id="loading">جاري التحميل…</p>
@@ -41,7 +55,10 @@
         <h1>ميزانيتي</h1>
         <span class="muted" id="hello"></span>
       </div>
-      <button id="logout" class="link">خروج</button>
+      <div class="head">
+        <button id="themeBtn" class="link">🎨 الشكل</button>
+        <button id="logout" class="link">خروج</button>
+      </div>
     </header>
 
     <section class="summary">
@@ -86,6 +103,30 @@
         <button class="primary" value="save">حفظ</button>
         <button type="button" data-close>إلغاء</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="themeDialog">
+    <form method="dialog">
+      <h2>شكل التطبيق</h2>
+      <p>الوضع</p>
+      <div class="tabs">
+        <button type="button" data-theme-mode="light">☀️ فاتح</button>
+        <button type="button" data-theme-mode="dark">🌙 غامق</button>
+        <button type="button" data-theme-mode="auto">حسب الموبايل</button>
+      </div>
+      <p>اللون</p>
+      <div class="row">
+        <button type="button" class="swatch" data-accent="#0f766e" style="--c:#0f766e" aria-label="أخضر مزرق"></button>
+        <button type="button" class="swatch" data-accent="#1d4ed8" style="--c:#1d4ed8" aria-label="أزرق"></button>
+        <button type="button" class="swatch" data-accent="#7c3aed" style="--c:#7c3aed" aria-label="بنفسجي"></button>
+        <button type="button" class="swatch" data-accent="#be185d" style="--c:#be185d" aria-label="وردي"></button>
+        <button type="button" class="swatch" data-accent="#c2410c" style="--c:#c2410c" aria-label="برتقالي"></button>
+        <button type="button" class="swatch" data-accent="#15803d" style="--c:#15803d" aria-label="أخضر"></button>
+        <button type="button" class="swatch" data-accent="#475569" style="--c:#475569" aria-label="رمادي"></button>
+      </div>
+      <label>أو اختار أي لون<input id="accentPick" type="color"></label>
+      <div class="row"><button class="primary">تمام</button></div>
     </form>
   </dialog>
 

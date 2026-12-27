@@ -8,6 +8,7 @@ const inDays = (n) => (n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n =
 
 export function alertText({ item, kind, days, count }) {
   const what = `${item.name} (${money(item.amount)})`;
+  if (kind === 'loanLate') return `دين ${what}: ميعاد سداده فات`;
   if (kind === 'late') return `${what}: متأخر ${count} شهر`;
   if (kind === 'passed') return `${what}: ميعاده فات ولسه متدفعش`;
   if (kind === 'soon') return `${what}: ميعاده ${inDays(days)}`;

@@ -1,4 +1,4 @@
-import { ymNow, addMonths, isOpen, status, calendar, pay, unpay, drop, restore, miss, undo, totals, reminders } from './logic.js';
+import { ymNow, addMonths, isOpen, status, calendar, pay, unpay, drop, restore, miss, undo, totals, reminders, loanLeft, salaryFor, monthSummary } from './logic.js';
 import {
   alertText, saveSchedule, notifyToday, calendarLink, monthEndLink,
   notificationsOn, notificationState, setNotifications, registerBackground, testNotification,
@@ -24,7 +24,7 @@ let data = { items: [], income: 0 };
 let stopWatch = null;
 let editing = null;
 // الشاشة المفتوحة متسجلة في اللينك عشان الريفرش يرجعلها
-const VIEWS = ['list', 'calendar', 'expenses', 'ramadan'];
+const VIEWS = ['list', 'calendar', 'expenses', 'loans', 'ramadan'];
 let view = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'list';
 const openMonths = new Set([ymNow()]);
 let expenseMonth = ymNow();
@@ -36,13 +36,24 @@ function showView(next) {
   history.replaceState(null, '', `#${view}`);
   for (const id of VIEWS) $(id).hidden = view !== id;
   document.querySelectorAll('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
-  // صفحة المصاريف لوحدها من غير أرقام الأقساط والتنبيهات
-  $('app').classList.toggle('on-expenses', view === 'expenses');
-  $('addBtn').textContent = view === 'expenses' ? '+ مصروف' : '+ إضافة';
+  // صفحة المصاريف والسلف لوحدهم من غير أرقام الشهر والتنبيهات
+  $('app').classList.toggle('on-own', view === 'expenses' || view === 'loans');
+  $('addBtn').textContent = view === 'expenses' ? '+ مصروف' : view === 'loans' ? '+ سلفة أو دين' : '+ إضافة';
 }
 
 // المصاريف متسجلة مع باقي الحاجات بس ملهاش دعوة بالالتزامات
-const bills = () => data.items.filter((i) => i.type !== 'expense');
+const bills = () => data.items.filter((i) => !['expense', 'extra', 'loan'].includes(i.type));
+const loans = () => data.items.filter((i) => i.type === 'loan');
+const extras = (ym) => data.items.filter((i) => i.type === 'extra' && i.date.startsWith(ym));
+const EXTRA = { overtime: 'أوفر تايم', bonus: 'مكافأة', other: 'دخل تاني' };
+let homeMonth = ymNow();
+const shortDate = (date) => new Date(`${date}T00:00`)
+  .toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' });
+// النهارده لو الشهر الحالي، وإلا أول الشهر المختار
+const dayIn = (ym) => {
+  const today = new Date();
+  return ym === ymNow(today) ? `${ym}-${String(today.getDate()).padStart(2, '0')}` : `${ym}-01`;
+};
 const expenses = () => data.items.filter((i) => i.type === 'expense');
 const spentIn = (ym) => expenses().filter((e) => e.date.startsWith(ym)).reduce((sum, e) => sum + e.amount, 0);
 
@@ -65,8 +76,8 @@ function renderCalendar(now) {
 
     const spent = data.countExpenses ? spentIn(month.ym) : 0;
     if (spent) box.append(el('p', 'muted', `مصاريف تانية: ${money(spent)}`));
-    if (data.income && month.ym >= now) {
-      box.append(el('p', 'muted', `فاضل من الدخل: ${money(data.income - total - spent)}`));
+    if (month.ym >= now && salaryFor(data, month.ym)) {
+      box.append(el('p', 'muted', `فاضل من الدخل: ${money(monthSummary(data, month.ym, now).free)}`));
     }
     for (const g of month.payouts) {
       const line = el('div', 'entry');
@@ -115,14 +126,8 @@ function button(text, cls, onClick, disabled) {
 
 function render() {
   const now = ymNow();
-  const t = totals(bills(), now);
-  const left = data.income - t.monthlyLoad - (data.countExpenses ? spentIn(now) : 0);
-  $('dueNow').textContent = money(t.dueNow);
-  $('paidNow').textContent = money(t.paidNow);
-  $('remaining').textContent = money(t.remaining);
-  $('income').textContent = data.income ? money(data.income) : 'اضغط للإضافة';
-  $('left').textContent = data.income ? money(left) : '—';
-  $('left').className = data.income && left < 0 ? 'bad' : '';
+  renderHome(now);
+  renderLoans(now);
   renderCalendar(now);
 
   const list = $('list');
@@ -136,10 +141,11 @@ function render() {
 }
 
 function renderAlerts() {
-  const list = reminders(bills(), new Date(), reminderOptions());
+  const watched = [...bills(), ...loans()];
+  const list = reminders(watched, new Date(), reminderOptions());
   $('alerts').hidden = !list.length;
   $('alertList').replaceChildren(...list.map((r) => el('li', '', alertText(r))));
-  saveSchedule(bills(), reminderOptions());
+  saveSchedule(watched, reminderOptions());
   notifyToday(list);
 }
 
@@ -215,6 +221,182 @@ expenseForm.addEventListener('submit', () => {
   });
 });
 expenseForm.querySelector('[data-close]').onclick = () => $('expenseDialog').close();
+
+// ---------- الصفحة الرئيسية: حسبة الشهر المختار ----------
+function renderHome(now) {
+  const today = new Date();
+  const left = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
+  const leftText = left === 0 ? 'النهارده آخر يوم في الشهر'
+    : left === 1 ? 'فاضل يوم على آخر الشهر'
+      : left === 2 ? 'فاضل يومين على آخر الشهر'
+        : `فاضل ${left} ${left <= 10 ? 'أيام' : 'يوم'} على آخر الشهر`;
+  const date = today.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('today').textContent = `${date} · ${leftText}`;
+
+  const s = monthSummary(data, homeMonth, now);
+  const current = homeMonth === now;
+  $('homeMonth').value = homeMonth;
+  $('dueLabel').textContent = current ? 'المطلوب دفعه دلوقتي' : `لسه متدفعش في ${monthName(homeMonth)}`;
+  $('dueNow').textContent = money(s.due + s.debtDue);
+  $('paidNow').textContent = money(s.paid + s.repaid);
+  $('remaining').textContent = money(totals(bills(), now).remaining
+    + loans().filter((l) => l.dir === 'onMe').reduce((sum, l) => sum + loanLeft(l), 0));
+  $('income').textContent = s.salary ? money(s.salary) : 'اضغط للإضافة';
+  $('extra').textContent = money(s.extra);
+  const known = s.salary || s.extra || s.borrowed || s.collected;
+  $('leftLabel').textContent = `فاضلك من ${monthName(homeMonth)}`;
+  $('left').textContent = known ? money(s.free) : '—';
+  $('left').className = known && s.free < 0 ? 'bad' : '';
+  const notes = [];
+  if (s.borrowed) notes.push(`سلف أخدتها ${money(s.borrowed)}`);
+  if (s.collected) notes.push(`فلوس رجعتلك ${money(s.collected)}`);
+  if (s.lent) notes.push(`سلّفت غيرك ${money(s.lent)}`);
+  if (s.spent) notes.push(`مصاريف ${money(s.spent)}${data.countExpenses ? '' : ' (مش مخصومة)'}`);
+  $('leftNote').textContent = notes.join(' · ');
+
+  $('extraList').replaceChildren(...extras(homeMonth).sort((a, b) => b.date.localeCompare(a.date)).map((x) => {
+    const box = el('article', 'card');
+    const head = el('div', 'head');
+    head.append(el('strong', '', `${EXTRA[x.kind]}${x.note ? ` · ${x.note}` : ''}`), el('strong', 'good', `+${money(x.amount)}`));
+    const actions = el('div', 'row');
+    actions.append(el('span', 'muted', shortDate(x.date)),
+      button('تعديل', 'link', () => openExtra(x)),
+      button('مسح', 'link bad', async () => {
+        if (await confirmAction(`تمسح ${EXTRA[x.kind]} ${money(x.amount)}؟`)) store.deleteItem(x.id);
+      }));
+    box.append(head, actions);
+    return box;
+  }));
+}
+
+const goMonth = (ym) => { homeMonth = ym || ymNow(); render(); };
+$('homeMonth').onchange = () => goMonth($('homeMonth').value);
+$('prevMonth').onclick = () => goMonth(addMonths(homeMonth, -1));
+$('nextMonth').onclick = () => goMonth(addMonths(homeMonth, 1));
+
+const extraForm = $('extraForm');
+let editingExtra = null;
+function openExtra(x) {
+  editingExtra = x || null;
+  extraForm.reset();
+  $('extraTitle').textContent = x ? 'تعديل' : 'أوفر تايم أو مكافأة';
+  const f = extraForm.elements;
+  f.date.value = x?.date || dayIn(homeMonth);
+  if (x) { f.kind.value = x.kind; f.amount.value = x.amount; f.note.value = x.note || ''; }
+  $('extraDialog').showModal();
+}
+extraForm.addEventListener('submit', () => {
+  const f = extraForm.elements;
+  homeMonth = f.date.value.slice(0, 7);
+  store.saveItem({
+    id: editingExtra?.id || crypto.randomUUID(), type: 'extra', kind: f.kind.value,
+    name: EXTRA[f.kind.value], amount: Number(f.amount.value), date: f.date.value, note: f.note.value.trim(),
+  });
+});
+extraForm.querySelector('[data-close]').onclick = () => $('extraDialog').close();
+$('extraBtn').onclick = () => openExtra();
+
+// ---------- السلف والديون ----------
+function renderLoans(now) {
+  const root = $('loans');
+  root.replaceChildren();
+  const all = loans();
+  const total = (dir) => all.filter((l) => l.dir === dir).reduce((sum, l) => sum + loanLeft(l), 0);
+  const box = el('div', 'summary');
+  for (const [label, dir, cls] of [['ليا عند الناس', 'forMe', 'good'], ['عليا للناس', 'onMe', 'bad']]) {
+    const stat = el('div', 'stat');
+    stat.append(el('span', '', label), el('strong', cls, money(total(dir))));
+    box.append(stat);
+  }
+  root.append(box);
+  if (!all.length) {
+    root.append(el('p', 'empty', 'سجّل هنا مستحقاتك عند الناس، أو أي دين أو سلفة عليك.'));
+    return;
+  }
+  for (const [title, dir] of [['مستحقاتي', 'forMe'], ['ديون وسلف عليا', 'onMe']]) {
+    const list = all.filter((l) => l.dir === dir)
+      .sort((a, b) => (loanLeft(a) <= 0) - (loanLeft(b) <= 0) || b.date.localeCompare(a.date));
+    if (!list.length) continue;
+    root.append(el('h2', 'section', title), ...list.map((loan) => loanCard(loan, now)));
+  }
+}
+
+function loanCard(loan, now) {
+  const left = loanLeft(loan);
+  const forMe = loan.dir === 'forMe';
+  const box = el('article', `card item${left <= 0 ? ' done' : ''}`);
+  const head = el('div', 'head');
+  head.append(el('h3', '', loan.name), el('strong', '', money(loan.amount)));
+  box.append(head, el('p', 'muted', `${shortDate(loan.date)}${loan.note ? ` · ${loan.note}` : ''}`));
+  box.append(el('p', left <= 0 ? 'good' : '', left <= 0 ? 'خلصت ✓' : `فاضل ${money(left)}`));
+  if (loan.due && left > 0) {
+    box.append(el('p', !forMe && loan.due < now ? 'bad' : 'end', `ميعادها ${monthName(loan.due)}`));
+  }
+  for (const p of loan.payments || []) {
+    box.append(el('p', 'muted', `${forMe ? 'استلمت' : 'دفعت'} ${money(p.amount)} يوم ${shortDate(p.date)}`));
+  }
+  const actions = el('div', 'row');
+  if (left > 0) actions.append(button(forMe ? 'استلمت فلوس' : 'دفعت منها', 'primary', () => payLoan(loan)));
+  if (loan.payments?.length) {
+    actions.append(button('تراجع', 'link', () => store.saveItem({ ...loan, payments: loan.payments.slice(0, -1) })));
+  }
+  actions.append(button('تعديل', 'link', () => openLoan(loan)),
+    button('مسح', 'link bad', async () => {
+      if (await confirmAction(`تمسح "${loan.name}" نهائيًا؟`)) store.deleteItem(loan.id);
+    }));
+  box.append(actions);
+  return box;
+}
+
+// دفعة كاملة أو جزء منها
+async function payLoan(loan) {
+  const left = loanLeft(loan);
+  $('amountTitle').textContent = loan.dir === 'forMe' ? `استلمت كام من ${loan.name}؟` : `دفعت كام لـ ${loan.name}؟`;
+  $('incomeInput').value = left;
+  if (!await ask($('incomeDialog'))) return;
+  const amount = Math.min(left, Number($('incomeInput').value));
+  if (!(amount > 0)) return;
+  store.saveItem({ ...loan, payments: [...(loan.payments || []), { amount, date: dayIn(ymNow()) }] });
+}
+
+const loanForm = $('loanForm');
+let editingLoan = null;
+function syncLoan() {
+  $('countedLabel').textContent = loanForm.elements.dir.value === 'onMe'
+    ? 'زوّد المبلغ على فلوس الشهر ده (استلمته دلوقتي)'
+    : 'اخصم المبلغ من فلوس الشهر ده (اديته دلوقتي)';
+}
+loanForm.elements.dir.onchange = syncLoan;
+function openLoan(loan) {
+  editingLoan = loan || null;
+  loanForm.reset();
+  $('loanMsg').textContent = '';
+  $('loanTitle').textContent = loan ? 'تعديل' : 'سلفة أو دين';
+  const f = loanForm.elements;
+  f.date.value = loan?.date || dayIn(ymNow());
+  if (loan) {
+    for (const name of ['dir', 'name', 'amount', 'due', 'note']) f[name].value = loan[name] ?? '';
+    f.counted.checked = !!loan.counted;
+  }
+  syncLoan();
+  $('loanDialog').showModal();
+}
+loanForm.addEventListener('submit', (event) => {
+  const f = loanForm.elements;
+  const amount = Number(f.amount.value);
+  const payments = editingLoan?.payments || [];
+  if (!f.name.value.trim() || amount < payments.reduce((sum, p) => sum + p.amount, 0)) {
+    event.preventDefault();
+    $('loanMsg').textContent = f.name.value.trim() ? 'المبلغ أقل من اللي اتدفع منه' : 'اكتب الاسم';
+    return;
+  }
+  store.saveItem({
+    id: editingLoan?.id || crypto.randomUUID(), type: 'loan', dir: f.dir.value, name: f.name.value.trim(),
+    amount, date: f.date.value, due: f.due.value || null, note: f.note.value.trim(),
+    counted: f.counted.checked, payments,
+  });
+});
+loanForm.querySelector('[data-close]').onclick = () => $('loanDialog').close();
 
 function appendCards(root, items, now) {
   // المتأخر الأول، بعدين المطلوب، وآخر حاجة الخالصانة
@@ -471,6 +653,7 @@ $('accentPick').oninput = () => setTheme('theme-accent', $('accentPick').value);
 
 $('addBtn').onclick = () => {
   if (view === 'expenses') openExpense();
+  else if (view === 'loans') openLoan();
   else openItem(null, undefined, view === 'ramadan' ? 'ramadan' : undefined);
 };
 document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => showView(b.dataset.view); });
@@ -494,7 +677,15 @@ async function editAmount(key, title) {
   const value = Number($('incomeInput').value);
   if (Number.isFinite(value) && value >= 0) store.saveSettings({ [key]: value });
 }
-$('incomeBtn').onclick = () => editAmount('income', 'الدخل الشهري');
+$('incomeBtn').onclick = async () => {
+  $('amountTitle').textContent = `المرتب من ${monthName(homeMonth)} ورايح`;
+  $('incomeInput').value = salaryFor(data, homeMonth) || '';
+  if (!await ask($('incomeDialog'))) return;
+  const value = Number($('incomeInput').value);
+  if (!Number.isFinite(value) || value < 0) return;
+  const salaries = { ...data.salaries, [homeMonth]: value };
+  store.saveSettings(data.income ? { salaries } : { salaries, income: value });
+};
 
 // ---------- الإعدادات ----------
 const nameForm = $('nameForm');
@@ -641,6 +832,9 @@ $('demoBtn').onclick = () => store.tryDemo();
 function onUser(next) {
   user = next;
   expenseMonth = ymNow();
+  homeMonth = ymNow();
+  $('extraDialog').close();
+  $('loanDialog').close();
   $('settingsDialog').close();
   stopWatch?.();
   stopWatch = null;

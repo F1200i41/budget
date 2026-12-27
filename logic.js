@@ -170,6 +170,15 @@ export function reminders(items, today = new Date(), { soon = 3, monthEnd = 5 } 
   const monthDays = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
   const list = [];
   for (const item of items) {
+    // الديون اللي عليا وليها شهر سداد
+    if (item.type === 'loan') {
+      const left = loanLeft(item);
+      if (item.dir !== 'onMe' || !item.due || left <= 0) continue;
+      const debt = { ...item, amount: left };
+      if (item.due < now) list.push({ item: debt, kind: 'loanLate' });
+      else if (item.due === now && monthDays - day <= monthEnd) list.push({ item: debt, kind: 'monthEnd', days: monthDays - day });
+      continue;
+    }
     const unpaid = unpaidMonths(item, next);
     const late = unpaid.filter((ym) => ym < now).length;
     if (late) list.push({ item, kind: 'late', count: late });
@@ -201,4 +210,50 @@ export function totals(items, now = ymNow()) {
     if (s.thisMonth) monthlyLoad += item.amount;
   }
   return { dueNow, remaining, paidNow, monthlyLoad };
+}
+
+// ---------- السلف والديون ----------
+// loan = { type: 'loan', dir: 'forMe' | 'onMe', name, amount, date, due, counted, payments: [{ amount, date }] }
+export function loanLeft(loan) {
+  return Math.round((loan.amount - (loan.payments || []).reduce((sum, p) => sum + p.amount, 0)) * 100) / 100;
+}
+
+// ---------- حسبة كل شهر ----------
+// المرتب ممكن يتغير: كل تعديل بيتطبق من شهره ورايح، والشهور اللي قبله زي ما هي
+export function salaryFor(data, ym) {
+  const from = Object.keys(data.salaries || {}).filter((m) => m <= ym).sort().pop();
+  return from ? data.salaries[from] : data.income || 0;
+}
+
+export function monthSummary(data, ym, now = ymNow()) {
+  const all = data.items || [];
+  const bills = all.filter((i) => !['expense', 'extra', 'loan'].includes(i.type));
+  const loans = all.filter((i) => i.type === 'loan');
+  const inMonth = (x) => x.date.startsWith(ym);
+  const sum = (list, value = (x) => x.amount) => list.reduce((total, x) => total + value(x), 0);
+
+  let paid = 0, due = 0;
+  for (const item of bills) {
+    if ((item.paid || []).includes(ym)) paid += item.amount;
+    const unpaid = unpaidMonths(item, ym);
+    // الشهر الحالي عليه كمان المتأخر من قبله
+    due += item.amount * unpaid.filter((m) => m === ym || (ym === now && m < ym)).length;
+  }
+
+  const mine = loans.filter((l) => l.dir === 'onMe');
+  const theirs = loans.filter((l) => l.dir === 'forMe');
+  const payments = (list) => sum(list.flatMap((l) => (l.payments || []).filter(inMonth)));
+
+  const salary = salaryFor(data, ym);
+  const extra = sum(all.filter((i) => i.type === 'extra' && inMonth(i)));
+  const spent = sum(all.filter((i) => i.type === 'expense' && inMonth(i)));
+  const borrowed = sum(mine.filter((l) => l.counted && inMonth(l)));
+  const lent = sum(theirs.filter((l) => l.counted && inMonth(l)));
+  const repaid = payments(mine);
+  const collected = payments(theirs);
+  const debtDue = sum(mine.filter((l) => l.due && (l.due === ym || (ym === now && l.due < ym))), loanLeft);
+
+  const free = salary + extra + borrowed + collected - lent - repaid - debtDue - paid - due
+    - (data.countExpenses ? spent : 0);
+  return { salary, extra, spent, borrowed, lent, repaid, collected, debtDue, paid, due, free };
 }

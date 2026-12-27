@@ -61,13 +61,24 @@
       </div>
     </header>
 
-    <section class="summary">
-      <div class="stat big"><span>المطلوب دفعه دلوقتي</span><strong id="dueNow"></strong></div>
-      <div class="stat"><span>اتدفع الشهر ده</span><strong id="paidNow"></strong></div>
-      <div class="stat"><span>إجمالي الباقي عليك</span><strong id="remaining"></strong></div>
-      <button class="stat" id="incomeBtn"><span>الدخل الشهري ✎</span><strong id="income"></strong></button>
-      <div class="stat"><span>فاضل من الدخل</span><strong id="left"></strong></div>
-    </section>
+    <p id="today" class="today"></p>
+
+    <div id="home">
+      <div class="card month-picker">
+        <button type="button" class="link" id="prevMonth" aria-label="الشهر اللي فات">→</button>
+        <input type="month" id="homeMonth" aria-label="الشهر">
+        <button type="button" class="link" id="nextMonth" aria-label="الشهر اللي بعده">←</button>
+      </div>
+      <section class="summary">
+        <div class="stat big"><span id="dueLabel"></span><strong id="dueNow"></strong></div>
+        <button class="stat" id="incomeBtn"><span>المرتب ✎</span><strong id="income"></strong></button>
+        <button class="stat" id="extraBtn"><span>أوفر تايم ومكافآت ＋</span><strong id="extra"></strong></button>
+        <div class="stat"><span>اتدفع</span><strong id="paidNow"></strong></div>
+        <div class="stat"><span>إجمالي الباقي عليك</span><strong id="remaining"></strong></div>
+        <div class="stat wide"><span id="leftLabel"></span><strong id="left"></strong><span id="leftNote"></span></div>
+      </section>
+      <div id="extraList"></div>
+    </div>
 
     <section id="alerts" class="card" hidden>
       <strong>🔔 تنبيهات</strong>
@@ -78,6 +89,7 @@
       <button type="button" data-view="list">أقساطي</button>
       <button type="button" data-view="calendar">النتيجة</button>
       <button type="button" data-view="expenses">مصاريف</button>
+      <button type="button" data-view="loans">سلف وديون</button>
       <button type="button" data-view="ramadan">🌙 رمضان</button>
     </nav>
 
@@ -86,6 +98,7 @@
     <section id="calendar" hidden></section>
     <section id="ramadan" hidden></section>
     <section id="expenses" hidden></section>
+    <section id="loans" hidden></section>
     <button id="addBtn" class="primary fab">+ إضافة</button>
   </main>
 
@@ -197,6 +210,49 @@
       <label>صرفت كام؟<input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required></label>
       <label>في إيه؟<input name="name" required maxlength="60" placeholder="مثلاً: سوبر ماركت"></label>
       <label>يوم إيه؟<input name="date" type="date" required></label>
+      <div class="row">
+        <button class="primary" value="save">حفظ</button>
+        <button type="button" data-close>إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="extraDialog">
+    <form id="extraForm" method="dialog">
+      <h2 id="extraTitle"></h2>
+      <label>نوعه
+        <select name="kind">
+          <option value="overtime">أوفر تايم</option>
+          <option value="bonus">مكافأة</option>
+          <option value="other">دخل تاني</option>
+        </select>
+      </label>
+      <label>المبلغ<input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required></label>
+      <label>يوم إيه؟<input name="date" type="date" required></label>
+      <label>ملاحظة (اختياري)<input name="note" maxlength="60"></label>
+      <div class="row">
+        <button class="primary" value="save">حفظ</button>
+        <button type="button" data-close>إلغاء</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="loanDialog">
+    <form id="loanForm" method="dialog">
+      <h2 id="loanTitle"></h2>
+      <label>النوع
+        <select name="dir">
+          <option value="forMe">مستحقاتي (ليا عند حد)</option>
+          <option value="onMe">دين أو سلفة عليا</option>
+        </select>
+      </label>
+      <label>مين؟<input name="name" required maxlength="40" placeholder="مثلاً: محمد، أو سلفة الشغل"></label>
+      <label>المبلغ<input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required></label>
+      <label>تاريخها<input name="date" type="date" required></label>
+      <label>هتتسد في شهر إيه؟ (اختياري)<input name="due" type="month"></label>
+      <label>ملاحظة (اختياري)<input name="note" maxlength="60"></label>
+      <label class="check"><input type="checkbox" name="counted"><span id="countedLabel"></span></label>
+      <p id="loanMsg" class="msg" role="alert"></p>
       <div class="row">
         <button class="primary" value="save">حفظ</button>
         <button type="button" data-close>إلغاء</button>
